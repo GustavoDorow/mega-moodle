@@ -4,11 +4,21 @@ from mega_moodle.controllers.resultado_operacao import ResultadoOperacao
 from mega_moodle.daos.disponibilidade_dao import DisponibilidadeDAO
 from mega_moodle.daos.estudante_dao import EstudanteDAO
 from mega_moodle.daos.historico_dao import HistoricoDAO
+from mega_moodle.daos.professor_dao import ProfessorDAO
 from mega_moodle.daos.status_persistencia import StatusPersistencia
+from mega_moodle.models.avaliacao_professor import (
+    NOTA_MAXIMA,
+    NOTA_MINIMA,
+    AvaliacaoProfessor,
+)
 from mega_moodle.models.dia_semana import DiaSemana
 from mega_moodle.models.disciplina import Disciplina
 from mega_moodle.models.disponibilidade import Disponibilidade
 from mega_moodle.models.estudante import MAX_LIMITE_DISCIPLINAS, Estudante
+from mega_moodle.models.oferta import Oferta
+from mega_moodle.models.planejador_semestral import PlanejadorSemestral
+from mega_moodle.models.plano_semestral import PlanoSemestral
+from mega_moodle.models.professor import Professor
 
 
 class EstudanteController:
@@ -19,6 +29,9 @@ class EstudanteController:
         estudante_dao: EstudanteDAO,
         historico_dao: HistoricoDAO,
         catalogo_disciplinas: list[Disciplina] | None = None,
+        professor_dao: ProfessorDAO | None = None,
+        professores: list[Professor] | None = None,
+        ofertas: list[Oferta] | None = None,
     ) -> None:
         self.estudante = estudante
         self.disponibilidade_dao = disponibilidade_dao
@@ -27,6 +40,12 @@ class EstudanteController:
         self.catalogo_disciplinas: list[Disciplina] = (
             catalogo_disciplinas if catalogo_disciplinas is not None else []
         )
+        self.professor_dao = professor_dao
+        self.professores: list[Professor] = professores if professores is not None else []
+        self.ofertas: list[Oferta] = ofertas if ofertas is not None else []
+        self.planejador = PlanejadorSemestral()
+        # O plano fica em memória enquanto o perfil está aberto.
+        self.plano: PlanoSemestral | None = None
 
     def carregar_estudante(self) -> None:
         """Carrega disponibilidades e histórico do estudante a partir dos DAOs."""
@@ -61,7 +80,7 @@ class EstudanteController:
         try:
             disponibilidade = Disponibilidade(dia_semana, hora_inicio, hora_fim)
         except ValueError as erro:
-            return ResultadoOperacao(False, str(erro))
+            return ResultadoOperacao(False, str(erro), campo="fim")
 
         status = self.disponibilidade_dao.registrar(self.estudante.id, disponibilidade)
         if status is StatusPersistencia.ERRO:
@@ -87,3 +106,88 @@ class EstudanteController:
             "Disciplina concluída registrada com sucesso.",
             disciplinas=list(self.estudante.disciplinas_concluidas),
         )
+
+    def avaliar_professor(
+        self, professor: Professor | None, nota: int, comentario: str
+    ) -> ResultadoOperacao:
+        if professor is None:
+            return ResultadoOperacao(False, "Selecione o professor.", campo="professor")
+        avaliacao = AvaliacaoProfessor(0, nota, comentario.strip())
+        if not avaliacao.validar_nota():
+            return ResultadoOperacao(
+                False,
+                f"Informe uma nota inteira de {NOTA_MINIMA} a {NOTA_MAXIMA}.",
+                campo="nota",
+            )
+
+        status = self.professor_dao.registrar_avaliacao(
+            self.estudante.id, professor.id, avaliacao
+        )
+        if status is not StatusPersistencia.OK:
+            return ResultadoOperacao(False, "Não foi possível salvar a avaliação.")
+
+        # Só altera a nota média depois de confirmar a gravação no banco.
+        self.estudante.avaliar_professor(professor, avaliacao)
+        return ResultadoOperacao(True, "Avaliação registrada para o professor.")
+
+    def semestres(self) -> list[str]:
+        return sorted({oferta.semestre for oferta in self.ofertas})
+
+    def consultar_ofertas(self, semestre: str) -> ResultadoOperacao:
+        if not semestre:
+            return ResultadoOperacao(False, "Selecione o semestre.", campo="semestre")
+        ofertas = [oferta for oferta in self.ofertas if oferta.semestre == semestre]
+        return ResultadoOperacao(True, "Ofertas do semestre.", ofertas=ofertas)
+
+    def consultar_disciplinas_elegiveis(self, semestre: str) -> ResultadoOperacao:
+        if not semestre:
+            return ResultadoOperacao(False, "Selecione o semestre.", campo="semestre")
+        elegiveis = self.planejador.obter_disciplinas_elegiveis(
+            self.estudante, semestre, self.ofertas
+        )
+        return ResultadoOperacao(True, "Disciplinas elegíveis.", disciplinas=elegiveis)
+
+    def consultar_pre_requisitos_pendentes(
+        self, disciplina: Disciplina | None
+    ) -> ResultadoOperacao:
+        if disciplina is None:
+            return ResultadoOperacao(False, "Selecione a disciplina.", campo="disciplina")
+        pendentes = self.planejador.obter_pre_requisitos_pendentes(self.estudante, disciplina)
+        return ResultadoOperacao(True, "Pré-requisitos pendentes.", disciplinas=pendentes)
+
+    def gerar_plano(self, semestre: str) -> ResultadoOperacao:
+        if not semestre:
+            return ResultadoOperacao(False, "Selecione o semestre.", campo="semestre")
+        if self.estudante.limite_disciplinas == 0:
+            return ResultadoOperacao(
+                False, "Defina o limite de disciplinas antes de gerar o plano."
+            )
+        self.plano = self.planejador.gerar_plano(self.estudante, semestre, self.ofertas)
+        return self.validar_plano()
+
+    def adicionar_oferta(self, oferta: Oferta | None) -> ResultadoOperacao:
+        if oferta is None:
+            return ResultadoOperacao(False, "Selecione a oferta.", campo="oferta")
+        if self.plano is None or self.plano.semestre != oferta.semestre:
+            self.plano = PlanoSemestral(oferta.semestre)
+        if not self.plano.adicionar_oferta(oferta):
+            return ResultadoOperacao(
+                False, "A disciplina já está no plano.", campo="oferta"
+            )
+        # RF12: o plano é verificado de novo após a alteração.
+        return self.validar_plano()
+
+    def remover_oferta(self, oferta: Oferta | None) -> ResultadoOperacao:
+        if oferta is None:
+            return ResultadoOperacao(False, "Selecione a oferta.", campo="oferta")
+        if self.plano is None or not self.plano.remover_oferta(oferta):
+            return ResultadoOperacao(False, "A oferta não está no plano.", campo="oferta")
+        # RF12: o plano é verificado de novo após a alteração.
+        return self.validar_plano()
+
+    def validar_plano(self) -> ResultadoOperacao:
+        if self.plano is None:
+            return ResultadoOperacao(False, "Gere ou monte um plano antes de validar.")
+        problemas = self.planejador.validar_plano(self.estudante, self.plano)
+        mensagem = "Plano válido." if not problemas else "\n".join(problemas)
+        return ResultadoOperacao(True, mensagem, ofertas=list(self.plano.ofertas))

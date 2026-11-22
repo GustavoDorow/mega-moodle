@@ -31,7 +31,7 @@ class DisciplinaDAO:
 
     def listar(self) -> list[Disciplina]:
         linhas = self.banco.consultar("SELECT * FROM disciplina ORDER BY codigo")
-        return [
+        disciplinas = [
             Disciplina(
                 codigo=linha["codigo"],
                 nome=linha["nome"],
@@ -41,3 +41,41 @@ class DisciplinaDAO:
             )
             for linha in linhas
         ]
+        # Liga cada disciplina aos objetos dos seus pré-requisitos.
+        por_codigo = {disciplina.codigo: disciplina for disciplina in disciplinas}
+        linhas = self.banco.consultar(
+            "SELECT * FROM pre_requisito ORDER BY pre_requisito_codigo"
+        )
+        for linha in linhas:
+            disciplina = por_codigo[linha["disciplina_codigo"]]
+            disciplina.pre_requisitos.append(por_codigo[linha["pre_requisito_codigo"]])
+        return disciplinas
+
+    def adicionar_pre_requisito(
+        self, codigo_disciplina: str, codigo_pre_requisito: str
+    ) -> StatusPersistencia:
+        linhas = self.banco.executar_atualizacao(
+            """
+            INSERT INTO pre_requisito (disciplina_codigo, pre_requisito_codigo)
+            VALUES (?, ?)
+            ON CONFLICT (disciplina_codigo, pre_requisito_codigo) DO NOTHING
+            """,
+            (codigo_disciplina, codigo_pre_requisito),
+        )
+        if linhas == 1:
+            return StatusPersistencia.OK
+        if linhas == 0:
+            return StatusPersistencia.DUPLICADO
+        return StatusPersistencia.ERRO
+
+    def remover_pre_requisito(
+        self, codigo_disciplina: str, codigo_pre_requisito: str
+    ) -> StatusPersistencia:
+        linhas = self.banco.executar_atualizacao(
+            """
+            DELETE FROM pre_requisito
+            WHERE disciplina_codigo = ? AND pre_requisito_codigo = ?
+            """,
+            (codigo_disciplina, codigo_pre_requisito),
+        )
+        return StatusPersistencia.OK if linhas == 1 else StatusPersistencia.ERRO

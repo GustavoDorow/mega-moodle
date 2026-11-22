@@ -1,9 +1,11 @@
 from dataclasses import dataclass, field
 from datetime import time
 
+from mega_moodle.models.avaliacao_professor import AvaliacaoProfessor
 from mega_moodle.models.dia_semana import DiaSemana
 from mega_moodle.models.disciplina import Disciplina
 from mega_moodle.models.disponibilidade import Disponibilidade
+from mega_moodle.models.professor import Professor
 
 
 # Limite de representação adotado pela aplicação: inteiro de 32 bits com sinal.
@@ -47,3 +49,7 @@ class Estudante:
             return False
         self.limite_disciplinas = limite
         return True
+
+    def avaliar_professor(self, professor: Professor, avaliacao: AvaliacaoProfessor) -> None:
+        professor.avaliacoes.append(avaliacao)
+        professor.calcular_nota_media()

@@ -46,6 +46,41 @@ class BancoDados:
                         disciplina_codigo TEXT NOT NULL REFERENCES disciplina(codigo),
                         PRIMARY KEY (estudante_id, disciplina_codigo)
                     );
+
+                    CREATE TABLE IF NOT EXISTS pre_requisito (
+                        disciplina_codigo TEXT NOT NULL REFERENCES disciplina(codigo),
+                        pre_requisito_codigo TEXT NOT NULL REFERENCES disciplina(codigo),
+                        PRIMARY KEY (disciplina_codigo, pre_requisito_codigo)
+                    );
+
+                    CREATE TABLE IF NOT EXISTS professor (
+                        id INTEGER PRIMARY KEY,
+                        nome TEXT NOT NULL
+                    );
+
+                    CREATE TABLE IF NOT EXISTS oferta (
+                        id INTEGER PRIMARY KEY,
+                        disciplina_codigo TEXT NOT NULL REFERENCES disciplina(codigo),
+                        semestre TEXT NOT NULL,
+                        turma TEXT NOT NULL,
+                        professor_id INTEGER NOT NULL REFERENCES professor(id)
+                    );
+
+                    CREATE TABLE IF NOT EXISTS horario (
+                        id INTEGER PRIMARY KEY,
+                        oferta_id INTEGER NOT NULL REFERENCES oferta(id),
+                        dia_semana TEXT NOT NULL,
+                        hora_inicio TEXT NOT NULL,
+                        hora_fim TEXT NOT NULL
+                    );
+
+                    CREATE TABLE IF NOT EXISTS avaliacao_professor (
+                        id INTEGER PRIMARY KEY,
+                        estudante_id INTEGER NOT NULL REFERENCES estudante(id),
+                        professor_id INTEGER NOT NULL REFERENCES professor(id),
+                        nota INTEGER NOT NULL,
+                        comentario TEXT NOT NULL
+                    );
                 """)
                 colunas = conexao.execute("PRAGMA table_info(estudante)").fetchall()
                 if not any(coluna["name"] == "limite_disciplinas" for coluna in colunas):
