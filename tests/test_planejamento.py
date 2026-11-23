@@ -128,3 +128,18 @@ class PlanejamentoGUITest(unittest.TestCase):
                 aviso.assert_not_called()
             self.assertEqual(janela.erros[janela.nome_professor].text(), "Informe o nome do professor.")
             self.assertFalse(janela.erros[janela.nome_professor].isHidden())
+
+
+class DadosExemploTest(unittest.TestCase):
+    def test_dados_exemplo_carregam_uma_vez_e_geram_plano(self):
+        pasta = TemporaryDirectory()
+        self.addCleanup(pasta.cleanup)
+        cadastro = criar_controller(Path(pasta.name) / "teste.db")
+        self.assertTrue(cadastro.carregar_dados_exemplo().sucesso)
+        self.assertFalse(cadastro.carregar_dados_exemplo().sucesso)
+
+        cadastro.cadastrar_usuario(1001, "Estudante Exemplo", "Estudante")
+        resultado = cadastro.estudante_controller.gerar_plano("2026.1")
+        codigos = [oferta.disciplina.codigo for oferta in resultado.ofertas]
+        self.assertEqual(codigos, ["INE5403", "INE5404", "INE5453"])
+        self.assertEqual(resultado.mensagem, "Plano válido.")

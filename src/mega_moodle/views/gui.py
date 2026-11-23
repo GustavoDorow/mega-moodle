@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from mega_moodle.controllers.administrador_controller import AdministradorController
-from mega_moodle.controllers.cadastro_controller import CadastroController
+from mega_moodle.controllers.cadastro_controller import ESTUDANTE_EXEMPLO, CadastroController
 from mega_moodle.controllers.estudante_controller import EstudanteController
 from mega_moodle.controllers.resultado_operacao import ResultadoOperacao
 from mega_moodle.models.avaliacao_professor import NOTA_MAXIMA, NOTA_MINIMA
@@ -66,7 +66,16 @@ class MegaMoodleWindow(QMainWindow):
         self._campo(form, "Nome", self.nome_usuario)
         self._campo(form, "Perfil", self.perfil)
         form.addRow(self._botao("Cadastrar", self._cadastrar_usuario))
+        form.addRow(self._botao("Carregar dados de exemplo", self._carregar_dados_exemplo))
         return tela
+
+    def _carregar_dados_exemplo(self) -> None:
+        resultado = self.controller.carregar_dados_exemplo()
+        self._exibir_mensagem("Dados de exemplo", resultado.mensagem, resultado.sucesso)
+        if resultado.sucesso:
+            self.identificacao.setValue(ESTUDANTE_EXEMPLO)
+            self.nome_usuario.setText("Estudante Exemplo")
+            self.perfil.setCurrentText("Estudante")
 
     def _cadastrar_usuario(self) -> None:
         self._limpar_erros()
