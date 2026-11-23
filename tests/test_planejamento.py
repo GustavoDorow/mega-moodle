@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication
 from mega_moodle.daos.status_persistencia import StatusPersistencia
 from mega_moodle.main import criar_controller
 from mega_moodle.models.dia_semana import DiaSemana
+from mega_moodle.models.horario import Horario
 from mega_moodle.models.tipo_disciplina import TipoDisciplina
 from mega_moodle.views.gui import MegaMoodleWindow
 
@@ -41,9 +42,9 @@ class PlanejamentoTest(unittest.TestCase):
             (ine1, "01", ana, 8), (ine2, "01", ana, 10), (ine3, "01", ana, 14),
             (ine3, "02", bruno, 14), (ine4, "01", ana, 8),
         ]:
-            self.assertTrue(admin.cadastrar_oferta(disciplina, "2027.1", turma, professor).sucesso)
+            horario = Horario(SEGUNDA, time(inicio), time(inicio + 2))
             self.assertTrue(
-                admin.registrar_horario(admin.ofertas[-1], SEGUNDA, time(inicio), time(inicio + 2)).sucesso
+                admin.cadastrar_oferta(disciplina, "2027.1", turma, professor, [horario]).sucesso
             )
 
         self.cadastro = criar_controller(self.caminho)
@@ -110,6 +111,77 @@ class PlanejamentoTest(unittest.TestCase):
         ):
             self.assertFalse(self.estudante.avaliar_professor(professor, 10, "").sucesso)
         self.assertEqual(professor.avaliacoes, [])
+        self.assertEqual(self.estudante.estudante.avaliacoes_realizadas, [])
+
+    def test_planos_por_semestre_persistem_com_id_e_ordem(self):
+        self.cadastro.cadastrar_usuario(1, "Admin", "Administrador")
+        admin = self.cadastro.administrador_controller
+        self.assertTrue(admin.cadastrar_oferta(
+            admin.disciplinas[0], "2027.2", "01", admin.professores[0],
+            [Horario(SEGUNDA, time(8), time(10))],
+        ).sucesso)
+        self.cadastro.cadastrar_usuario(2, "David", "Estudante")
+        estudante = self.cadastro.estudante_controller
+        estudante.definir_limite_disciplinas(2)
+        primeiro = estudante.gerar_plano("2027.1")
+        primeiro_id = estudante.plano.id
+        self.assertGreater(primeiro_id, 0)
+        self.assertTrue(estudante.gerar_plano("2027.2").sucesso)
+        self.assertNotEqual(estudante.plano.id, primeiro_id)
+
+        reaberto = criar_controller(self.caminho)
+        reaberto.cadastrar_usuario(2, "David", "Estudante")
+        estudante = reaberto.estudante_controller
+        resultado = estudante.selecionar_plano("2027.1")
+        self.assertEqual(estudante.plano.id, primeiro_id)
+        self.assertEqual(self.codigos(resultado.ofertas), self.codigos(primeiro.ofertas))
+        self.assertTrue(estudante.remover_oferta(resultado.ofertas[0]).sucesso)
+        self.assertEqual(estudante.plano.id, primeiro_id)
+        self.assertEqual(self.codigos(estudante.selecionar_plano("2027.2").ofertas), ["INE1"])
+
+        reaberto.cadastrar_usuario(3, "Outro estudante", "Estudante")
+        self.assertEqual(reaberto.estudante_controller.estudante.planos_semestrais, [])
+
+    def test_inclusao_manual_acusa_aula_fora_da_disponibilidade(self):
+        self.cadastro.cadastrar_usuario(3, "Outro estudante", "Estudante")
+        estudante = self.cadastro.estudante_controller
+        estudante.definir_limite_disciplinas(1)
+        oferta = estudante.consultar_ofertas("2027.1").ofertas[0]
+        self.assertEqual(estudante.gerar_plano("2027.1").ofertas, [])
+        resultado = estudante.adicionar_oferta(oferta)
+        self.assertIn("Disponibilidade", resultado.mensagem)
+        self.assertFalse(estudante.plano.valido)
+
+    def test_oferta_exige_horario_e_preserva_todos_os_professores(self):
+        self.cadastro.cadastrar_usuario(1, "Admin", "Administrador")
+        admin = self.cadastro.administrador_controller
+        ana, bruno = admin.professores
+        disciplina = admin.disciplinas[0]
+        self.assertFalse(admin.cadastrar_oferta(disciplina, "2027.2", "01", ana).sucesso)
+        self.assertTrue(admin.cadastrar_oferta(
+            disciplina, "2027.2", "01", ana, [Horario(SEGUNDA, time(8), time(10))],
+            professores_adicionais=[ana, bruno, bruno],
+        ).sucesso)
+
+        reaberto = criar_controller(self.caminho)
+        reaberto.cadastrar_usuario(2, "David", "Estudante")
+        oferta = reaberto.estudante_controller.consultar_ofertas("2027.2").ofertas[0]
+        self.assertEqual([professor.id for professor in oferta.professores], [ana.id, bruno.id])
+        self.assertEqual(len(oferta.horarios), 1)
+
+    def test_remover_concluida_e_recuperar_avaliacoes_por_estudante(self):
+        disciplina = self.estudante.catalogo_disciplinas[0]
+        professor = self.estudante.professores[0]
+        self.assertTrue(self.estudante.registrar_disciplina_concluida(disciplina).sucesso)
+        self.assertTrue(self.estudante.avaliar_professor(professor, 8, "Aula clara").sucesso)
+        self.assertTrue(self.estudante.remover_disciplina_concluida(disciplina).sucesso)
+        reaberto = criar_controller(self.caminho)
+        reaberto.cadastrar_usuario(2, "David", "Estudante")
+        estudante = reaberto.estudante_controller.estudante
+        self.assertEqual(estudante.disciplinas_concluidas, [])
+        self.assertEqual([avaliacao.nota for avaliacao in estudante.avaliacoes_realizadas], [8])
+        reaberto.cadastrar_usuario(3, "Outro estudante", "Estudante")
+        self.assertEqual(reaberto.estudante_controller.estudante.avaliacoes_realizadas, [])
 
 
 class PlanejamentoGUITest(unittest.TestCase):
@@ -128,6 +200,32 @@ class PlanejamentoGUITest(unittest.TestCase):
                 aviso.assert_not_called()
             self.assertEqual(janela.erros[janela.nome_professor].text(), "Informe o nome do professor.")
             self.assertFalse(janela.erros[janela.nome_professor].isHidden())
+
+    def test_avaliacao_aparece_para_outro_estudante_ao_trocar_perfil(self):
+        with TemporaryDirectory() as pasta:
+            cadastro = criar_controller(Path(pasta) / "teste.db")
+            self.assertTrue(cadastro.carregar_dados_exemplo().sucesso)
+            janela = MegaMoodleWindow(cadastro)
+            self.addCleanup(janela.close)
+
+            def abrir_perfil(identificacao):
+                janela.identificacao.setValue(identificacao)
+                janela.nome_usuario.setText("Estudante")
+                janela.perfil.setCurrentText("Estudante")
+                janela._cadastrar_usuario()
+
+            abrir_perfil(1001)
+            janela.professor_avaliacao.setCurrentText("Carla Dias")
+            janela.nota.setValue(7)
+            janela.comentario.setText("Comentário novo")
+            with patch.object(janela, "_exibir_mensagem"):
+                janela._avaliar_professor()
+
+            janela._voltar_cadastro()
+            abrir_perfil(1002)
+            self.assertEqual(janela.professor_avaliacao.currentText(), "Carla Dias")
+            self.assertEqual(janela.media_professor.text(), "7,5 / 10")
+            self.assertEqual(janela.lista_avaliacoes.item(0).text(), "Nota 7 | Comentário novo")
 
 
 class DadosExemploTest(unittest.TestCase):

@@ -9,6 +9,7 @@ from mega_moodle.daos.disponibilidade_dao import DisponibilidadeDAO
 from mega_moodle.daos.estudante_dao import EstudanteDAO
 from mega_moodle.daos.historico_dao import HistoricoDAO
 from mega_moodle.daos.oferta_dao import OfertaDAO
+from mega_moodle.daos.plano_dao import PlanoDAO
 from mega_moodle.daos.professor_dao import ProfessorDAO
 from mega_moodle.daos.status_persistencia import StatusPersistencia
 from mega_moodle.models.administrador import Administrador
@@ -35,6 +36,7 @@ class CadastroController:
         historico_dao: HistoricoDAO,
         professor_dao: ProfessorDAO,
         oferta_dao: OfertaDAO,
+        plano_dao: PlanoDAO,
     ) -> None:
         self.disciplina_dao = disciplina_dao
         self.estudante_dao = estudante_dao
@@ -42,6 +44,7 @@ class CadastroController:
         self.historico_dao = historico_dao
         self.professor_dao = professor_dao
         self.oferta_dao = oferta_dao
+        self.plano_dao = plano_dao
         self.administrador_controller: AdministradorController | None = None
         self.estudante_controller: EstudanteController | None = None
 
@@ -81,6 +84,7 @@ class CadastroController:
                     self.professor_dao,
                     professores,
                     ofertas,
+                    self.plano_dao,
                 )
                 controller.carregar_estudante()
                 self.estudante_controller = controller
@@ -156,20 +160,12 @@ class CadastroController:
 
         por_codigo = {disciplina.codigo: disciplina for disciplina in disciplinas}
         por_id = {professor.id: professor for professor in professores}
-        for semestre, turma, codigo, professor_id, _ in ofertas:
-            oferta = Oferta(0, semestre, turma, por_codigo[codigo], por_id[professor_id])
+        for semestre, turma, codigo, professor_id, horarios in ofertas:
+            oferta = Oferta(
+                0, semestre, turma, por_codigo[codigo], por_id[professor_id],
+                [Horario(dia, inicio, fim) for dia, inicio, fim in horarios],
+            )
             status.append(self.oferta_dao.cadastrar(oferta))
-
-        # O id da oferta é gerado pelo banco; por isso as ofertas são lidas de novo.
-        salvas = self.oferta_dao.listar(self.disciplina_dao.listar(), self.professor_dao.listar())
-        for semestre, turma, codigo, _, horarios in ofertas:
-            for oferta in salvas:
-                if (oferta.semestre, oferta.turma, oferta.disciplina.codigo) == (
-                    semestre, turma, codigo
-                ):
-                    for dia, inicio, fim in horarios:
-                        horario = Horario(dia, inicio, fim)
-                        status.append(self.oferta_dao.registrar_horario(oferta.id, horario))
 
         status.append(self.estudante_dao.salvar(estudante))
         status.append(self.estudante_dao.atualizar_limite(estudante.id, 3))

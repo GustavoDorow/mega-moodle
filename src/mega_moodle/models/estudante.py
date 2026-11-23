@@ -5,6 +5,7 @@ from mega_moodle.models.avaliacao_professor import AvaliacaoProfessor
 from mega_moodle.models.dia_semana import DiaSemana
 from mega_moodle.models.disciplina import Disciplina
 from mega_moodle.models.disponibilidade import Disponibilidade
+from mega_moodle.models.plano_semestral import PlanoSemestral
 from mega_moodle.models.professor import Professor
 
 
@@ -19,12 +20,19 @@ class Estudante:
     disponibilidades: list[Disponibilidade] = field(default_factory=list)
     limite_disciplinas: int = 0
     disciplinas_concluidas: list[Disciplina] = field(default_factory=list)
+    planos_semestrais: list[PlanoSemestral] = field(default_factory=list)
+    avaliacoes_realizadas: list[AvaliacaoProfessor] = field(default_factory=list)
 
     def registrar_disciplina_concluida(self, disciplina: Disciplina) -> bool:
         if any(d.codigo == disciplina.codigo for d in self.disciplinas_concluidas):
             return False
         self.disciplinas_concluidas.append(disciplina)
         return True
+
+    def remover_disciplina_concluida(self, disciplina: Disciplina) -> None:
+        self.disciplinas_concluidas = [
+            item for item in self.disciplinas_concluidas if item.codigo != disciplina.codigo
+        ]
 
     def definir_disponibilidade(
         self,
@@ -51,5 +59,6 @@ class Estudante:
         return True
 
     def avaliar_professor(self, professor: Professor, avaliacao: AvaliacaoProfessor) -> None:
+        self.avaliacoes_realizadas.append(avaliacao)
         professor.avaliacoes.append(avaliacao)
         professor.calcular_nota_media()

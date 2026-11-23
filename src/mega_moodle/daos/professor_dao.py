@@ -50,3 +50,13 @@ class ProfessorDAO:
         for professor in professores:
             professor.calcular_nota_media()
         return professores
+
+    def listar_avaliacoes_realizadas(self, estudante_id: int) -> list[AvaliacaoProfessor]:
+        linhas = self.banco.consultar(
+            "SELECT id, nota, comentario FROM avaliacao_professor WHERE estudante_id = ? ORDER BY id",
+            (estudante_id,),
+        )
+        return [
+            AvaliacaoProfessor(linha["id"], linha["nota"], linha["comentario"])
+            for linha in linhas
+        ]

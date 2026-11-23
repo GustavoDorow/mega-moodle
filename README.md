@@ -1,8 +1,14 @@
 # Mega Moodle
 
-Aplicação desktop em Python e PySide6. A interface gráfica permite cadastrar
-disciplinas, informar disponibilidade semanal e definir o limite de disciplinas.
-O terminal mantém os dois primeiros casos de uso.
+Aplicação desktop em Python e PySide6 para montar planos semestrais. O
+administrador cadastra disciplinas, pré-requisitos, professores e ofertas. O
+estudante mantém seu histórico, informa a disponibilidade e o limite de
+disciplinas, avalia professores e monta um plano por semestre.
+
+A interface exige pelo menos um professor e um horário para cadastrar uma
+oferta. Use a aba **Horários** para acrescentar outras aulas ou completar
+ofertas antigas. Os planos são salvos automaticamente e voltam a aparecer
+quando o estudante reabre o perfil e seleciona o semestre.
 
 ## Executar
 
@@ -86,9 +92,9 @@ O valor inicial `0` significa “Não definido” e não pode ser escolhido como
 limite. Bancos antigos recebem a coluna automaticamente. Se um banco já contiver
 um limite incompatível, a abertura do perfil é recusada sem apagar esse valor.
 
-**David — registrar disciplinas concluídas:** pendente. Adicionar a coleção e a
-regra de duplicidade em `models/estudante.py`, criar `HistoricoDAO` e a tabela com
-chave composta, o método no `EstudanteController` e a seleção do catálogo na View.
+**David — disciplinas concluídas:** o estudante pode registrar ou remover
+disciplinas na aba **Meus dados**. O histórico é salvo por estudante e impede
+registros duplicados.
 
 As novas dependências devem ser montadas em `main.py`, mantendo o fluxo do
 `v5.eap`. Os nomes dos métodos em Python usam `snake_case`.

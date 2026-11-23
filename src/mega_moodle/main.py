@@ -9,6 +9,7 @@ from mega_moodle.daos.disponibilidade_dao import DisponibilidadeDAO
 from mega_moodle.daos.estudante_dao import EstudanteDAO
 from mega_moodle.daos.historico_dao import HistoricoDAO
 from mega_moodle.daos.oferta_dao import OfertaDAO
+from mega_moodle.daos.plano_dao import PlanoDAO
 from mega_moodle.daos.professor_dao import ProfessorDAO
 
 
@@ -23,6 +24,7 @@ def criar_controller(caminho_banco: str | Path = "megamoodle.db") -> CadastroCon
         HistoricoDAO(banco),
         ProfessorDAO(banco),
         OfertaDAO(banco),
+        PlanoDAO(banco),
     )
 
 

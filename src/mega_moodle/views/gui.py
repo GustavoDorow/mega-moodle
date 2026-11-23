@@ -1,10 +1,12 @@
-from PySide6.QtCore import QTime
+from PySide6.QtCore import QTime, Qt
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QFormLayout,
     QLabel,
     QLineEdit,
     QListWidget,
+    QListWidgetItem,
     QMainWindow,
     QMessageBox,
     QPushButton,
@@ -22,6 +24,7 @@ from mega_moodle.models.avaliacao_professor import NOTA_MAXIMA, NOTA_MINIMA
 from mega_moodle.models.dia_semana import DiaSemana
 from mega_moodle.models.disciplina import Disciplina
 from mega_moodle.models.estudante import MAX_LIMITE_DISCIPLINAS
+from mega_moodle.models.horario import Horario
 from mega_moodle.models.oferta import Oferta
 from mega_moodle.models.tipo_disciplina import TipoDisciplina
 
@@ -32,6 +35,7 @@ class MegaMoodleWindow(QMainWindow):
         self.controller = controller
         self.administrador_controller: AdministradorController | None = None
         self.estudante_controller: EstudanteController | None = None
+        self.professor_avaliacao_id: int | None = None
         self.erros: dict[QWidget, QLabel] = {}
         self.setWindowTitle("Mega Moodle")
         self.resize(800, 600)
@@ -244,19 +248,30 @@ class MegaMoodleWindow(QMainWindow):
         self.lista_professores.clear()
         self.professor_oferta.clear()
         for professor in self.administrador_controller.professores:
-            self.lista_professores.addItem(f"{professor.id} | {professor.nome}")
-            self.professor_oferta.addItem(professor.nome, professor)
+            texto = f"{professor.id} | {professor.nome}"
+            self.lista_professores.addItem(texto)
+            item = QListWidgetItem(texto, self.professor_oferta)
+            item.setData(Qt.ItemDataRole.UserRole, professor)
 
     def _aba_ofertas(self) -> QWidget:
         tela, form = self._formulario()
         self.disciplina_oferta = QComboBox()
         self.semestre = QLineEdit()
         self.turma = QLineEdit()
-        self.professor_oferta = QComboBox()
+        self.professor_oferta = QListWidget(maximumHeight=90)
+        self.professor_oferta.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
+        self.dia_primeiro_horario = QComboBox()
+        for dia in DiaSemana:
+            self.dia_primeiro_horario.addItem(dia.value, dia)
+        self.inicio_primeiro_horario = QTimeEdit(QTime(8, 0), displayFormat="HH:mm")
+        self.fim_primeiro_horario = QTimeEdit(QTime(10, 0), displayFormat="HH:mm")
         self._campo(form, "Disciplina", self.disciplina_oferta)
         self._campo(form, "Semestre", self.semestre)
         self._campo(form, "Turma", self.turma)
-        self._campo(form, "Professor", self.professor_oferta)
+        self._campo(form, "Professores", self.professor_oferta)
+        self._campo(form, "Dia da primeira aula", self.dia_primeiro_horario)
+        self._campo(form, "Início", self.inicio_primeiro_horario)
+        self._campo(form, "Fim", self.fim_primeiro_horario)
         form.addRow(self._botao("Cadastrar oferta", self._cadastrar_oferta))
 
         self.lista_ofertas = QListWidget()
@@ -265,11 +280,29 @@ class MegaMoodleWindow(QMainWindow):
 
     def _cadastrar_oferta(self) -> None:
         self._limpar_erros()
+        try:
+            horario = Horario(
+                self.dia_primeiro_horario.currentData(),
+                self.inicio_primeiro_horario.time().toPython(),
+                self.fim_primeiro_horario.time().toPython(),
+            )
+        except ValueError as erro:
+            self._exibir_erro(
+                "Oferta", ResultadoOperacao(False, str(erro), campo="fim"),
+                {"fim": self.fim_primeiro_horario},
+            )
+            return
+
+        professores = [
+            item.data(Qt.ItemDataRole.UserRole) for item in self.professor_oferta.selectedItems()
+        ]
         resultado = self.administrador_controller.cadastrar_oferta(
             self.disciplina_oferta.currentData(),
             self.semestre.text(),
             self.turma.text(),
-            self.professor_oferta.currentData(),
+            professores[0] if professores else None,
+            horarios=[horario],
+            professores_adicionais=professores[1:],
         )
         if not resultado.sucesso:
             campos = {
@@ -277,6 +310,7 @@ class MegaMoodleWindow(QMainWindow):
                 "semestre": self.semestre,
                 "turma": self.turma,
                 "professor": self.professor_oferta,
+                "fim": self.fim_primeiro_horario,
             }
             self._exibir_erro("Oferta", resultado, campos)
             return
@@ -288,10 +322,7 @@ class MegaMoodleWindow(QMainWindow):
         self.lista_ofertas.clear()
         self.oferta_horario.clear()
         for oferta in self.administrador_controller.ofertas:
-            texto = (
-                f"{oferta.semestre} | {oferta.disciplina.codigo} - {oferta.disciplina.nome} | "
-                f"Turma {oferta.turma} | {oferta.professor.nome}"
-            )
+            texto = f"{oferta.semestre} | {self._texto_oferta(oferta)}"
             self.lista_ofertas.addItem(texto)
             self.oferta_horario.addItem(texto, oferta)
 
@@ -328,7 +359,9 @@ class MegaMoodleWindow(QMainWindow):
             self._exibir_erro("Horário", resultado, campos)
             return
 
-        self._atualizar_lista_horarios()
+        indice = self.oferta_horario.currentIndex()
+        self._atualizar_ofertas()
+        self.oferta_horario.setCurrentIndex(indice)
 
     def _atualizar_lista_horarios(self) -> None:
         self.lista_horarios.clear()
@@ -405,6 +438,14 @@ class MegaMoodleWindow(QMainWindow):
 
         self.lista_concluidas = QListWidget()
         form.addRow("Histórico", self.lista_concluidas)
+        self.botao_remover_concluida = self._botao(
+            "Remover do histórico", self._remover_disciplina_concluida
+        )
+        self.botao_remover_concluida.setEnabled(False)
+        self.lista_concluidas.currentRowChanged.connect(
+            lambda linha: self.botao_remover_concluida.setEnabled(linha >= 0)
+        )
+        form.addRow(self.botao_remover_concluida)
         self._atualizar_lista_concluidas(self.estudante_controller.estudante.disciplinas_concluidas)
 
         return tela
@@ -415,18 +456,28 @@ class MegaMoodleWindow(QMainWindow):
             return
 
         resultado = self.estudante_controller.registrar_disciplina_concluida(disciplina)
-        if not resultado.sucesso:
-            self._exibir_mensagem("Disciplina concluída", resultado.mensagem, sucesso=False)
-            return
+        self._mostrar_resultado_historico(resultado)
 
-        if resultado.disciplinas is not None:
+    def _remover_disciplina_concluida(self) -> None:
+        item = self.lista_concluidas.currentItem()
+        if item is None:
+            return
+        disciplina = item.data(Qt.ItemDataRole.UserRole)
+        self._mostrar_resultado_historico(
+            self.estudante_controller.remover_disciplina_concluida(disciplina)
+        )
+
+    def _mostrar_resultado_historico(self, resultado: ResultadoOperacao) -> None:
+        if resultado.sucesso and resultado.disciplinas is not None:
             self._atualizar_lista_concluidas(resultado.disciplinas)
-        self._exibir_mensagem("Disciplina concluída", resultado.mensagem, sucesso=True)
+            self._atualizar_plano_atual()
+        self._exibir_mensagem("Disciplina concluída", resultado.mensagem, sucesso=resultado.sucesso)
 
     def _atualizar_lista_concluidas(self, disciplinas: list[Disciplina]) -> None:
         self.lista_concluidas.clear()
         for disciplina in disciplinas:
-            self.lista_concluidas.addItem(f"{disciplina.codigo} - {disciplina.nome}")
+            item = QListWidgetItem(f"{disciplina.codigo} - {disciplina.nome}", self.lista_concluidas)
+            item.setData(Qt.ItemDataRole.UserRole, disciplina)
 
     _atualizar_historico = _atualizar_lista_concluidas
 
@@ -439,6 +490,7 @@ class MegaMoodleWindow(QMainWindow):
             return
 
         self._atualizar_limite(resultado.limite)
+        self._atualizar_plano_atual()
         self._exibir_mensagem("Limite de disciplinas", resultado.mensagem, sucesso=True)
 
     def _atualizar_limite(self, limite: int | None) -> None:
@@ -456,6 +508,7 @@ class MegaMoodleWindow(QMainWindow):
             return
 
         self._atualizar_disponibilidades()
+        self._atualizar_plano_atual()
 
     def _atualizar_disponibilidades(self) -> None:
         self.lista.clear()
@@ -561,6 +614,11 @@ class MegaMoodleWindow(QMainWindow):
         if resultado.sucesso:
             for oferta in resultado.ofertas:
                 self.oferta_plano.addItem(self._texto_oferta(oferta), oferta)
+        self._atualizar_plano_atual()
+
+    def _atualizar_plano_atual(self) -> None:
+        semestre = self.semestre_plano.currentText()
+        self._mostrar_plano(self.estudante_controller.selecionar_plano(semestre))
 
     def _gerar_plano(self) -> None:
         self._limpar_erros()
@@ -598,6 +656,8 @@ class MegaMoodleWindow(QMainWindow):
         self.professor_avaliacao = QComboBox()
         for professor in self.estudante_controller.professores:
             self.professor_avaliacao.addItem(professor.nome, professor)
+            if professor.id == self.professor_avaliacao_id:
+                self.professor_avaliacao.setCurrentIndex(self.professor_avaliacao.count() - 1)
         self.nota = QSpinBox(minimum=NOTA_MINIMA, maximum=NOTA_MAXIMA)
         self.comentario = QLineEdit()
 
@@ -605,7 +665,31 @@ class MegaMoodleWindow(QMainWindow):
         self._campo(form, "Nota", self.nota)
         self._campo(form, "Comentário", self.comentario, obrigatorio=False)
         form.addRow(self._botao("Registrar avaliação", self._avaliar_professor))
+
+        self.media_professor = QLabel()
+        self.lista_avaliacoes = QListWidget(wordWrap=True)
+        form.addRow("Nota média", self.media_professor)
+        form.addRow("Avaliações", self.lista_avaliacoes)
+        self.professor_avaliacao.currentIndexChanged.connect(self._atualizar_avaliacoes)
+        self._atualizar_avaliacoes()
         return tela
+
+    def _atualizar_avaliacoes(self) -> None:
+        professor = self.professor_avaliacao.currentData()
+        self.lista_avaliacoes.clear()
+        if professor is not None:
+            self.professor_avaliacao_id = professor.id
+        if professor is None or not professor.avaliacoes:
+            self.media_professor.setText("Sem avaliações" if professor else "—")
+            return
+
+        media = f"{professor.nota_media:.1f}".replace(".", ",")
+        self.media_professor.setText(f"{media} / {NOTA_MAXIMA}")
+        for avaliacao in reversed(professor.avaliacoes):
+            texto = f"Nota {avaliacao.nota}"
+            if avaliacao.comentario:
+                texto += f" | {avaliacao.comentario}"
+            self.lista_avaliacoes.addItem(texto)
 
     def _avaliar_professor(self) -> None:
         self._limpar_erros()
@@ -618,6 +702,7 @@ class MegaMoodleWindow(QMainWindow):
             return
 
         self.comentario.clear()
+        self._atualizar_avaliacoes()
         self._exibir_mensagem("Avaliar professor", resultado.mensagem, sucesso=True)
 
     # ----- Comum -----
@@ -628,9 +713,10 @@ class MegaMoodleWindow(QMainWindow):
             f"{horario.dia_semana.value} {horario.hora_inicio:%H:%M}-{horario.hora_fim:%H:%M}"
             for horario in oferta.horarios
         )
+        professores = ", ".join(professor.nome for professor in oferta.professores)
         return (
             f"{oferta.disciplina.codigo} - {oferta.disciplina.nome} | "
-            f"Turma {oferta.turma} | {oferta.professor.nome} | {horarios}"
+            f"Turma {oferta.turma} | {professores} | {horarios or 'Sem horário'}"
         )
 
     def _exibir_erro(

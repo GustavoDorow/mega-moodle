@@ -47,3 +47,10 @@ class HistoricoDAO:
             )
             for linha in linhas
         ]
+
+    def remover(self, estudante_id: int, codigo_disciplina: str) -> StatusPersistencia:
+        linhas = self.banco.executar_atualizacao(
+            "DELETE FROM disciplina_concluida WHERE estudante_id = ? AND disciplina_codigo = ?",
+            (estudante_id, codigo_disciplina),
+        )
+        return StatusPersistencia.OK if linhas == 1 else StatusPersistencia.ERRO

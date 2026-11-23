@@ -1,6 +1,7 @@
 import logging
 import sqlite3
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 
@@ -13,6 +14,11 @@ class BancoDados:
         conexao.row_factory = sqlite3.Row
         conexao.execute("PRAGMA foreign_keys = ON")
         return conexao
+
+    @contextmanager
+    def transacao(self) -> Iterator[sqlite3.Connection]:
+        with closing(self._conectar()) as conexao, conexao:
+            yield conexao
 
     def inicializar(self) -> None:
         with closing(self._conectar()) as conexao:
@@ -74,6 +80,26 @@ class BancoDados:
                         hora_fim TEXT NOT NULL
                     );
 
+                    CREATE TABLE IF NOT EXISTS oferta_professor_adicional (
+                        oferta_id INTEGER NOT NULL REFERENCES oferta(id) ON DELETE CASCADE,
+                        professor_id INTEGER NOT NULL REFERENCES professor(id),
+                        PRIMARY KEY (oferta_id, professor_id)
+                    );
+
+                    CREATE TABLE IF NOT EXISTS plano_semestral (
+                        id INTEGER PRIMARY KEY,
+                        estudante_id INTEGER NOT NULL REFERENCES estudante(id),
+                        semestre TEXT NOT NULL,
+                        UNIQUE (estudante_id, semestre)
+                    );
+
+                    CREATE TABLE IF NOT EXISTS plano_oferta (
+                        plano_id INTEGER NOT NULL REFERENCES plano_semestral(id) ON DELETE CASCADE,
+                        oferta_id INTEGER NOT NULL REFERENCES oferta(id),
+                        posicao INTEGER NOT NULL,
+                        PRIMARY KEY (plano_id, oferta_id)
+                    );
+
                     CREATE TABLE IF NOT EXISTS avaliacao_professor (
                         id INTEGER PRIMARY KEY,
                         estudante_id INTEGER NOT NULL REFERENCES estudante(id),
@@ -93,9 +119,8 @@ class BancoDados:
     def executar_atualizacao(self, sql: str, parametros: tuple = ()) -> int:
         """Retorna as linhas afetadas após o commit, ou -1 em caso de falha."""
         try:
-            with closing(self._conectar()) as conexao:
-                with conexao:
-                    linhas = conexao.execute(sql, parametros).rowcount
+            with self.transacao() as conexao:
+                linhas = conexao.execute(sql, parametros).rowcount
             return linhas
         except sqlite3.Error:
             logging.exception("Não foi possível salvar os dados.")

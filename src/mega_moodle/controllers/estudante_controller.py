@@ -1,9 +1,11 @@
+from dataclasses import replace
 from datetime import time
 
 from mega_moodle.controllers.resultado_operacao import ResultadoOperacao
 from mega_moodle.daos.disponibilidade_dao import DisponibilidadeDAO
 from mega_moodle.daos.estudante_dao import EstudanteDAO
 from mega_moodle.daos.historico_dao import HistoricoDAO
+from mega_moodle.daos.plano_dao import PlanoDAO
 from mega_moodle.daos.professor_dao import ProfessorDAO
 from mega_moodle.daos.status_persistencia import StatusPersistencia
 from mega_moodle.models.avaliacao_professor import (
@@ -32,6 +34,7 @@ class EstudanteController:
         professor_dao: ProfessorDAO | None = None,
         professores: list[Professor] | None = None,
         ofertas: list[Oferta] | None = None,
+        plano_dao: PlanoDAO | None = None,
     ) -> None:
         self.estudante = estudante
         self.disponibilidade_dao = disponibilidade_dao
@@ -43,8 +46,8 @@ class EstudanteController:
         self.professor_dao = professor_dao
         self.professores: list[Professor] = professores if professores is not None else []
         self.ofertas: list[Oferta] = ofertas if ofertas is not None else []
+        self.plano_dao = plano_dao
         self.planejador = PlanejadorSemestral()
-        # O plano fica em memória enquanto o perfil está aberto.
         self.plano: PlanoSemestral | None = None
 
     def carregar_estudante(self) -> None:
@@ -53,6 +56,19 @@ class EstudanteController:
         self.estudante.disciplinas_concluidas = self.historico_dao.listar_concluidas(
             self.estudante.id
         )
+        if self.professor_dao is not None:
+            self.estudante.avaliacoes_realizadas = self.professor_dao.listar_avaliacoes_realizadas(
+                self.estudante.id
+            )
+        if self.plano_dao is not None:
+            self.estudante.planos_semestrais = self.plano_dao.listar(
+                self.estudante.id, self.ofertas
+            )
+            self._revalidar_planos()
+
+    def _revalidar_planos(self) -> None:
+        for plano in self.estudante.planos_semestrais:
+            self.planejador.validar_plano(self.estudante, plano)
 
     @property
     def disciplinas(self) -> list[Disciplina]:
@@ -70,6 +86,7 @@ class EstudanteController:
             return ResultadoOperacao(False, "Não foi possível salvar o limite de disciplinas.")
 
         self.estudante.definir_limite_disciplinas(limite)
+        self._revalidar_planos()
         return ResultadoOperacao(
             True, "Limite de disciplinas salvo com sucesso.", limite=limite
         )
@@ -88,6 +105,7 @@ class EstudanteController:
 
         # Só altera o estudante depois de confirmar a gravação no banco.
         self.estudante.definir_disponibilidade(dia_semana, hora_inicio, hora_fim)
+        self._revalidar_planos()
         return ResultadoOperacao(True, "Disponibilidade registrada com sucesso.")
 
     def registrar_disciplina_concluida(
@@ -101,6 +119,7 @@ class EstudanteController:
 
         # Só altera o estudante depois de confirmar a gravação no banco.
         self.estudante.registrar_disciplina_concluida(disciplina)
+        self._revalidar_planos()
         return ResultadoOperacao(
             True,
             "Disciplina concluída registrada com sucesso.",
@@ -130,13 +149,31 @@ class EstudanteController:
         self.estudante.avaliar_professor(professor, avaliacao)
         return ResultadoOperacao(True, "Avaliação registrada para o professor.")
 
+    def remover_disciplina_concluida(self, disciplina: Disciplina) -> ResultadoOperacao:
+        status = self.historico_dao.remover(self.estudante.id, disciplina.codigo)
+        if status is not StatusPersistencia.OK:
+            return ResultadoOperacao(False, "Não foi possível remover a disciplina concluída.")
+
+        self.estudante.remover_disciplina_concluida(disciplina)
+        self._revalidar_planos()
+        return ResultadoOperacao(
+            True,
+            "Disciplina removida do histórico.",
+            disciplinas=list(self.estudante.disciplinas_concluidas),
+        )
+
     def semestres(self) -> list[str]:
-        return sorted({oferta.semestre for oferta in self.ofertas})
+        semestres = {oferta.semestre for oferta in self.ofertas if oferta.horarios}
+        semestres.update(plano.semestre for plano in self.estudante.planos_semestrais)
+        return sorted(semestres)
 
     def consultar_ofertas(self, semestre: str) -> ResultadoOperacao:
         if not semestre:
             return ResultadoOperacao(False, "Selecione o semestre.", campo="semestre")
-        ofertas = [oferta for oferta in self.ofertas if oferta.semestre == semestre]
+        ofertas = [
+            oferta for oferta in self.ofertas
+            if oferta.semestre == semestre and oferta.horarios
+        ]
         return ResultadoOperacao(True, "Ofertas do semestre.", ofertas=ofertas)
 
     def consultar_disciplinas_elegiveis(self, semestre: str) -> ResultadoOperacao:
@@ -162,32 +199,75 @@ class EstudanteController:
             return ResultadoOperacao(
                 False, "Defina o limite de disciplinas antes de gerar o plano."
             )
-        self.plano = self.planejador.gerar_plano(self.estudante, semestre, self.ofertas)
+        plano = self.planejador.gerar_plano(self.estudante, semestre, self.ofertas)
+        return self._salvar_plano(plano)
+
+    def _plano_do_semestre(self, semestre: str) -> PlanoSemestral | None:
+        return next(
+            (plano for plano in self.estudante.planos_semestrais if plano.semestre == semestre),
+            None,
+        )
+
+    def selecionar_plano(self, semestre: str) -> ResultadoOperacao:
+        self.plano = self._plano_do_semestre(semestre)
+        if self.plano is None:
+            return ResultadoOperacao(True, "", ofertas=[])
         return self.validar_plano()
+
+    def _salvar_plano(self, plano: PlanoSemestral) -> ResultadoOperacao:
+        problemas = self.planejador.validar_plano(self.estudante, plano)
+        if self.plano_dao is not None:
+            plano_id = self.plano_dao.salvar(self.estudante.id, plano)
+            if plano_id is None:
+                return ResultadoOperacao(False, "Não foi possível salvar o plano semestral.")
+            plano.id = plano_id
+
+        planos = self.estudante.planos_semestrais
+        anterior = self._plano_do_semestre(plano.semestre)
+        if anterior is None:
+            planos.append(plano)
+        else:
+            planos[planos.index(anterior)] = plano
+        self.plano = plano
+        return self._resultado_plano(plano, problemas)
 
     def adicionar_oferta(self, oferta: Oferta | None) -> ResultadoOperacao:
         if oferta is None:
             return ResultadoOperacao(False, "Selecione a oferta.", campo="oferta")
-        if self.plano is None or self.plano.semestre != oferta.semestre:
-            self.plano = PlanoSemestral(oferta.semestre)
-        if not self.plano.adicionar_oferta(oferta):
+        if not oferta.horarios:
+            return ResultadoOperacao(False, "A oferta precisa ter pelo menos um horário.")
+        salvo = self._plano_do_semestre(oferta.semestre)
+        plano = (
+            replace(salvo, ofertas=list(salvo.ofertas))
+            if salvo
+            else PlanoSemestral(oferta.semestre)
+        )
+        if not plano.adicionar_oferta(oferta):
             return ResultadoOperacao(
                 False, "A disciplina já está no plano.", campo="oferta"
             )
         # RF12: o plano é verificado de novo após a alteração.
-        return self.validar_plano()
+        return self._salvar_plano(plano)
 
     def remover_oferta(self, oferta: Oferta | None) -> ResultadoOperacao:
         if oferta is None:
             return ResultadoOperacao(False, "Selecione a oferta.", campo="oferta")
-        if self.plano is None or not self.plano.remover_oferta(oferta):
+        salvo = self._plano_do_semestre(oferta.semestre)
+        if salvo is None:
+            return ResultadoOperacao(False, "A oferta não está no plano.", campo="oferta")
+        plano = replace(salvo, ofertas=list(salvo.ofertas))
+        if not plano.remover_oferta(oferta):
             return ResultadoOperacao(False, "A oferta não está no plano.", campo="oferta")
         # RF12: o plano é verificado de novo após a alteração.
-        return self.validar_plano()
+        return self._salvar_plano(plano)
 
     def validar_plano(self) -> ResultadoOperacao:
         if self.plano is None:
             return ResultadoOperacao(False, "Gere ou monte um plano antes de validar.")
         problemas = self.planejador.validar_plano(self.estudante, self.plano)
+        return self._resultado_plano(self.plano, problemas)
+
+    @staticmethod
+    def _resultado_plano(plano: PlanoSemestral, problemas: list[str]) -> ResultadoOperacao:
         mensagem = "Plano válido." if not problemas else "\n".join(problemas)
-        return ResultadoOperacao(True, mensagem, ofertas=list(self.plano.ofertas))
+        return ResultadoOperacao(True, mensagem, ofertas=list(plano.ofertas))

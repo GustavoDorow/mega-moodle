@@ -25,7 +25,7 @@ class PlanejadorSemestral:
         elegiveis: list[Disciplina] = []
         for oferta in ofertas:
             disciplina = oferta.disciplina
-            if oferta.semestre != semestre:  # RN02
+            if oferta.semestre != semestre or not oferta.horarios:  # RN02
                 continue
             if disciplina.codigo in concluidas:
                 continue
@@ -37,6 +37,8 @@ class PlanejadorSemestral:
 
     def verificar_disponibilidade(self, estudante: Estudante, oferta: Oferta) -> bool:
         """Cada aula da oferta precisa caber em uma disponibilidade do mesmo dia."""
+        if not oferta.horarios:
+            return False
         for horario in oferta.horarios:
             cabe = any(
                 disponibilidade.dia_semana is horario.dia_semana
@@ -61,8 +63,11 @@ class PlanejadorSemestral:
         return False
 
     def considerar_nota_professor(self, ofertas: list[Oferta]) -> list[Oferta]:
-        # RN06: professor com maior nota média primeiro.
-        return sorted(ofertas, key=lambda oferta: oferta.professor.nota_media, reverse=True)
+        def nota_docentes(oferta: Oferta) -> float:
+            professores = oferta.professores
+            return sum(professor.nota_media for professor in professores) / len(professores)
+
+        return sorted(ofertas, key=nota_docentes, reverse=True)
 
     def priorizar_ofertas(self, ofertas: list[Oferta]) -> list[Oferta]:
         # RN05: obrigatórias antes das optativas e, entre as obrigatórias,
@@ -101,8 +106,15 @@ class PlanejadorSemestral:
     def validar_plano(self, estudante: Estudante, plano: PlanoSemestral) -> list[str]:
         """Devolve os problemas encontrados; o plano é válido quando a lista é vazia."""
         problemas: list[str] = []
+        concluidas = {disciplina.codigo for disciplina in estudante.disciplinas_concluidas}
         for oferta in plano.ofertas:
             codigo = oferta.disciplina.codigo
+            if codigo in concluidas:
+                problemas.append(f"Histórico: {codigo} já foi concluída.")
+            if not oferta.horarios:
+                problemas.append(f"Horário: {codigo} não tem aulas cadastradas.")
+            elif not self.verificar_disponibilidade(estudante, oferta):
+                problemas.append(f"Disponibilidade: {codigo} tem aulas fora dos horários disponíveis.")
             if oferta.semestre != plano.semestre:  # RN02
                 problemas.append(f"Oferta: {codigo} não é ofertada em {plano.semestre}.")
             pendentes = self.obter_pre_requisitos_pendentes(estudante, oferta.disciplina)
@@ -125,5 +137,5 @@ class PlanejadorSemestral:
                 f"é {estudante.limite_disciplinas}."
             )
 
-        plano.valido = not problemas
+        plano.validar(problemas)
         return problemas

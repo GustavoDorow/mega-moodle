@@ -8,6 +8,11 @@ class PlanoSemestral:
     semestre: str
     valido: bool = False
     ofertas: list[Oferta] = field(default_factory=list)
+    id: int = 0
+
+    def validar(self, problemas: list[str]) -> bool:
+        self.valido = not problemas
+        return self.valido
 
     def adicionar_oferta(self, oferta: Oferta) -> bool:
         # Uma disciplina entra no plano só uma vez, mesmo tendo várias turmas.

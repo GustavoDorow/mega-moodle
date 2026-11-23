@@ -82,7 +82,7 @@ class AdministradorController:
             return ResultadoOperacao(False, "Não foi possível salvar o pré-requisito.")
 
         # Só altera a disciplina depois de confirmar a gravação no banco.
-        disciplina.adicionar_pre_requisito(pre_requisito)
+        self.administrador.definir_pre_requisitos(disciplina, pre_requisito)
         return ResultadoOperacao(
             True,
             "Pré-requisito adicionado com sucesso.",
@@ -140,6 +140,8 @@ class AdministradorController:
         semestre: str,
         turma: str,
         professor: Professor | None,
+        horarios: list[Horario] | None = None,
+        professores_adicionais: list[Professor] | None = None,
     ) -> ResultadoOperacao:
         if disciplina is None:
             return ResultadoOperacao(False, "Selecione a disciplina.", campo="disciplina")
@@ -149,12 +151,18 @@ class AdministradorController:
             return ResultadoOperacao(False, "Informe a turma.", campo="turma")
         if professor is None:
             return ResultadoOperacao(False, "Selecione o professor.", campo="professor")
+        if not horarios:
+            return ResultadoOperacao(False, "Informe pelo menos um horário.", campo="fim")
         try:
             oferta = self.administrador.cadastrar_oferta(
-                semestre.strip(), turma.strip(), disciplina, professor
+                semestre.strip(), turma.strip(), disciplina, professor, horarios
             )
         except ValueError as erro:
             return ResultadoOperacao(False, str(erro))
+
+        docentes = {item.id: item for item in professores_adicionais or []}
+        docentes.pop(professor.id, None)
+        oferta.professores_adicionais.extend(docentes.values())
 
         if self.oferta_dao.cadastrar(oferta) is not StatusPersistencia.OK:
             return ResultadoOperacao(False, "Não foi possível salvar a oferta.")

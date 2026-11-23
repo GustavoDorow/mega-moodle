@@ -13,6 +13,11 @@ class Oferta:
     disciplina: Disciplina
     professor: Professor
     horarios: list[Horario] = field(default_factory=list)
+    professores_adicionais: list[Professor] = field(default_factory=list)
+
+    @property
+    def professores(self) -> list[Professor]:
+        return [self.professor, *self.professores_adicionais]
 
     def __post_init__(self) -> None:
         if not self.semestre or not self.turma:
