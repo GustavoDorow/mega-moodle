@@ -64,7 +64,6 @@ class OfertaDAO:
     def listar(
         self, disciplinas: list[Disciplina], professores: list[Professor]
     ) -> list[Oferta]:
-        """Liga cada oferta às disciplinas e aos professores já carregados."""
         por_codigo = {disciplina.codigo: disciplina for disciplina in disciplinas}
         por_id = {professor.id: professor for professor in professores}
         linhas = self.banco.consultar(

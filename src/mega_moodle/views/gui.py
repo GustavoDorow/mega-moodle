@@ -49,7 +49,6 @@ class MegaMoodleWindow(QMainWindow):
     def _campo(
         self, form: QFormLayout, rotulo: str, campo: QWidget, obrigatorio: bool = True
     ) -> None:
-        """RNF01: asterisco no campo obrigatório e mensagem de validação logo abaixo."""
         form.addRow(f"{rotulo} *" if obrigatorio else rotulo, campo)
         erro = QLabel(styleSheet="color: red")
         erro.hide()
@@ -722,7 +721,6 @@ class MegaMoodleWindow(QMainWindow):
     def _exibir_erro(
         self, titulo: str, resultado: ResultadoOperacao, campos: dict[str, QWidget]
     ) -> None:
-        """Mostra a validação junto ao campo; outras falhas aparecem em uma caixa de diálogo."""
         campo = campos.get(resultado.campo)
         if campo is None:
             self._exibir_mensagem(titulo, resultado.mensagem, sucesso=False)

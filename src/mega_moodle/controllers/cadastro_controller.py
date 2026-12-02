@@ -96,7 +96,6 @@ class CadastroController:
         return ResultadoOperacao(True, "Perfil carregado.")
 
     def carregar_dados_exemplo(self) -> ResultadoOperacao:
-        """Grava um conjunto pequeno de dados para demonstrar todas as funcionalidades."""
         if self.estudante_dao.buscar_por_id(ESTUDANTE_EXEMPLO) is not None:
             return ResultadoOperacao(False, "Os dados de exemplo já foram carregados.")
 

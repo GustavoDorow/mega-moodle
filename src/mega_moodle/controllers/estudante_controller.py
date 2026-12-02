@@ -51,7 +51,6 @@ class EstudanteController:
         self.plano: PlanoSemestral | None = None
 
     def carregar_estudante(self) -> None:
-        """Carrega disponibilidades e histórico do estudante a partir dos DAOs."""
         self.estudante.disponibilidades = self.disponibilidade_dao.listar(self.estudante.id)
         self.estudante.disciplinas_concluidas = self.historico_dao.listar_concluidas(
             self.estudante.id

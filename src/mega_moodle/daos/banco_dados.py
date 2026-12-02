@@ -117,7 +117,6 @@ class BancoDados:
                     """)
 
     def executar_atualizacao(self, sql: str, parametros: tuple = ()) -> int:
-        """Retorna as linhas afetadas após o commit, ou -1 em caso de falha."""
         try:
             with self.transacao() as conexao:
                 linhas = conexao.execute(sql, parametros).rowcount

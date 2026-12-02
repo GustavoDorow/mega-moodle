@@ -6,7 +6,6 @@ from mega_moodle.models.tipo_disciplina import TipoDisciplina
 
 
 class PlanejadorSemestral:
-    """Regras do planejamento do semestre. Não acessa DAO nem banco."""
 
     def obter_pre_requisitos_pendentes(
         self, estudante: Estudante, disciplina: Disciplina
@@ -36,7 +35,6 @@ class PlanejadorSemestral:
         return elegiveis
 
     def verificar_disponibilidade(self, estudante: Estudante, oferta: Oferta) -> bool:
-        """Cada aula da oferta precisa caber em uma disponibilidade do mesmo dia."""
         if not oferta.horarios:
             return False
         for horario in oferta.horarios:
@@ -51,7 +49,6 @@ class PlanejadorSemestral:
         return True
 
     def detectar_conflitos(self, oferta: Oferta, outra: Oferta) -> bool:
-        """RN03: duas ofertas conflitam se alguma aula se sobrepõe no mesmo dia."""
         for horario in oferta.horarios:
             for outro in outra.horarios:
                 if (
@@ -104,7 +101,6 @@ class PlanejadorSemestral:
         return plano
 
     def validar_plano(self, estudante: Estudante, plano: PlanoSemestral) -> list[str]:
-        """Devolve os problemas encontrados; o plano é válido quando a lista é vazia."""
         problemas: list[str] = []
         concluidas = {disciplina.codigo for disciplina in estudante.disciplinas_concluidas}
         for oferta in plano.ofertas:

@@ -14,7 +14,6 @@ from mega_moodle.daos.professor_dao import ProfessorDAO
 
 
 def criar_controller(caminho_banco: str | Path = "megamoodle.db") -> CadastroController:
-    """Monta as dependências; as telas recebem os controllers já prontos."""
     banco = BancoDados(caminho_banco)
     banco.inicializar()
     return CadastroController(
